@@ -1,0 +1,10 @@
+videos
+wandb
+logs
+
+**/__pycache__
+*.pyc
+*.pt
+*.pth
+
+.DS_Store

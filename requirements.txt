@@ -1,0 +1,5 @@
+tensorboard
+wandb
+imageio[ffmpeg]
+mujoco
+matplotlib
