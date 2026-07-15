@@ -27,7 +27,7 @@ class P3O(PPO):
         print("Loading model from {}".format(self.cfg["basic"]["checkpoint"]))
         model_dict = torch.load(self.cfg["basic"]["checkpoint"], map_location=self.device, weights_only=True)
         # do not load logstd
-        model_dict["model"].pop("logstd")
+        model_dict["model"].pop("logstd", None)
         critic_model_dict = {}
         other_model_dict = {}
         for k, v in model_dict["model"].items():
@@ -38,11 +38,14 @@ class P3O(PPO):
             else:
                 other_model_dict[k] = v
         self.model.load_state_dict(other_model_dict, strict=False)
-        try:
-            # save load critic (we want to be compatible with single critic AC models)
-            self.model.critics.load_state_dict(critic_model_dict)
-        except Exception as e:
-            print(f"Failed to load critic: {e}")
+        if critic_model_dict:
+            try:
+                # Resume both critics when loading a P3O checkpoint. A distilled
+                # student has only a single, untrained critic, so both P3O
+                # critics intentionally start fresh in that case.
+                self.model.critics.load_state_dict(critic_model_dict)
+            except Exception as e:
+                print(f"Failed to load critic: {e}")
         try:
             self.env.curriculum_prob = model_dict["curriculum"]
         except Exception as e:
@@ -213,11 +216,13 @@ class P3O(PPO):
 
                 mean_actor_loss += actor_loss.item()
                 mean_bound_loss += bound_loss.item()
-                mean_entropy += entropy.mean()
+                # Keep logging accumulators as Python scalars. Holding a tensor
+                # here retains the final autograd graph until the next rollout.
+                mean_entropy += entropy.mean().item()
                 mean_cost_surrogate_loss += cost_surrogate_loss.mean().item()
                 mean_main_surrogate_loss += main_surrogate_loss.mean().item()
-                mean_cost_viol_count += cost_viol_mask.float().mean().item()
-                mean_cost_viol += cost_viol[cost_viol_mask].mean().item()
+                mean_cost_viol_count += cost_viol_rate
+                mean_cost_viol += cost_viol_mean
 
             for i in range(self.num_rewards):
                 mean_value_loss[i] /= self.cfg["runner"]["mini_epochs"]
@@ -257,7 +262,6 @@ class P3O(PPO):
                     it + 1,
                 )
             print("epoch: {}/{}".format(it + 1, self.cfg["basic"]["max_iterations"]))
-
 
 
 
