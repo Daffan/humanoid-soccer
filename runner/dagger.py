@@ -277,7 +277,7 @@ class DAgger(PPO):
         expert_folder = os.path.dirname(os.path.dirname(expert_path))  # /expert_folder/nn/model_xxx.pth
         self.expert_cfg = yaml.load(open(os.path.join(expert_folder, "config.yaml"), "r"), Loader=yaml.FullLoader)
 
-        #detect teacher's original input dimension
+        # Detect the teacher's original actor input dimensions.
         sd = torch.load(expert_path, map_location=self.device, weights_only=True)
         model_sd = sd["model"]
 
@@ -288,7 +288,19 @@ class DAgger(PPO):
                 teacher_in_dim = v.shape[1]
                 break
 
-        print(f"[DAgger] Teacher expects {teacher_in_dim} privileged obs; env has {self.env.num_privileged_obs}")
+        if teacher_in_dim is None:
+            raise ValueError(f"Could not infer teacher actor input size from {expert_path}")
+        teacher_privileged_dim = teacher_in_dim - self.env.num_prop
+        print(
+            f"[DAgger] Teacher actor input: {self.env.num_prop} proprioceptive + "
+            f"{teacher_privileged_dim} privileged = {teacher_in_dim}; "
+            f"env privileged = {self.env.num_privileged_obs}"
+        )
+        if teacher_privileged_dim != self.env.num_privileged_obs:
+            raise ValueError(
+                f"Teacher expects {teacher_privileged_dim} privileged observations, "
+                f"but the environment provides {self.env.num_privileged_obs}"
+            )
         
         self.expert_policy = eval(self.expert_cfg["algorithm"]["model_class"])(
             self.env.num_actions,

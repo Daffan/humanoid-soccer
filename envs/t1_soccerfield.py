@@ -177,7 +177,7 @@ class T1SoccerField(BaseTask):
         # load ball asset
         ball_asset_options = gymapi.AssetOptions()
         ball_asset_options.density = 80
-        ball_asset = self.gym.create_sphere(self.sim, radius=0.1)
+        ball_asset = self.gym.create_sphere(self.sim, radius=0.1, options=ball_asset_options)
         # load goal asset
         goal_asset_options = gymapi.AssetOptions()
         goal_asset_options.fix_base_link = True
@@ -303,11 +303,15 @@ class T1SoccerField(BaseTask):
             
             #randomize ball rigid body properties
             b_props = self.gym.get_actor_rigid_body_properties(env_handle, ball_handle)
-            b_props[0].mass = apply_randomization(0.0, self.cfg["randomization"].get("ball_mass"))
+            ball_mass_cfg = self.cfg["randomization"].get("ball_mass")
+            if ball_mass_cfg is not None:
+                b_props[0].mass = apply_randomization(0.0, ball_mass_cfg)
             self.gym.set_actor_rigid_body_properties(env_handle, ball_handle, b_props, recomputeInertia=True) #inverse mass calc done through recomputeInertia
 
             s_props = self.gym.get_actor_rigid_shape_properties(env_handle, ball_handle)
-            s_props[0].friction = apply_randomization(0.0, self.cfg["randomization"].get("ball_friction"))
+            ball_friction_cfg = self.cfg["randomization"].get("ball_friction")
+            if ball_friction_cfg is not None:
+                s_props[0].friction = apply_randomization(0.0, ball_friction_cfg)
             self.gym.set_actor_rigid_shape_properties(env_handle, ball_handle, s_props)
             
             self.ball_mass[i, 0] = float(b_props[0].mass)
@@ -1006,21 +1010,21 @@ class T1SoccerField(BaseTask):
             ),
             dim=-1,
         )
-        self.privileged_obs_buf = torch.cat(
-            (
-                self.base_mass_scaled,  # [4]: mass, inertia_xx, inertia_yy, inertia_zz
-                apply_randomization(self.base_lin_vel, self.cfg["noise"].get("lin_vel")) * self.cfg["normalization"]["lin_vel"],  # [3]
-                apply_randomization(self.ball_lin_vel, self.cfg["noise"].get("ball_vel")) * self.cfg["normalization"]["lin_vel"], # [3] ball linear velocity
-                apply_randomization(self.base_pos[:, 2] - self.terrain.terrain_heights(self.base_pos), self.cfg["noise"].get("height")).unsqueeze(-1),  # [1]
-                self.pushing_forces[:, 0, :] * self.cfg["normalization"]["push_force"],  # [3]
-                self.pushing_torques[:, 0, :] * self.cfg["normalization"]["push_torque"],  # [3]
-                self.robot_ball_pos[:, :2] * self.cfg["normalization"]["ball_pos"],  # [2]: ball pos in robot frame
-                self.robot_goal_pos[:, :2] * self.cfg["normalization"]["goal_pos"],  # [2]: goal pos in robot frame
-                self.ball_mass,
-                self.ball_friction,
-            ),
-            dim=-1,
-        )
+        privileged_obs = [
+            self.base_mass_scaled,  # [4]: mass, inertia_xx, inertia_yy, inertia_zz
+            apply_randomization(self.base_lin_vel, self.cfg["noise"].get("lin_vel")) * self.cfg["normalization"]["lin_vel"],  # [3]
+            apply_randomization(self.ball_lin_vel, self.cfg["noise"].get("ball_vel")) * self.cfg["normalization"]["lin_vel"], # [3] ball linear velocity
+            apply_randomization(self.base_pos[:, 2] - self.terrain.terrain_heights(self.base_pos), self.cfg["noise"].get("height")).unsqueeze(-1),  # [1]
+            self.pushing_forces[:, 0, :] * self.cfg["normalization"]["push_force"],  # [3]
+            self.pushing_torques[:, 0, :] * self.cfg["normalization"]["push_torque"],  # [3]
+            self.robot_ball_pos[:, :2] * self.cfg["normalization"]["ball_pos"],  # [2]: ball pos in robot frame
+            self.robot_goal_pos[:, :2] * self.cfg["normalization"]["goal_pos"],  # [2]: goal pos in robot frame
+        ]
+        if self.num_privileged_obs == 23:
+            privileged_obs.extend((self.ball_mass, self.ball_friction))
+        elif self.num_privileged_obs != 21:
+            raise ValueError(f"Expected 21 or 23 privileged observations, got {self.num_privileged_obs}")
+        self.privileged_obs_buf = torch.cat(privileged_obs, dim=-1)
 
         # update the observation history
         self.obs_buf[:, :, :] = torch.cat([self.obs_buf[:, 1:, :], prop_buf.unsqueeze(1)], dim=1)
@@ -1371,7 +1375,3 @@ class T1SoccerField(BaseTask):
         self.extras["rew_terms"]["max_yaw_speed"] = yaw
 
         return penalty
-        
-
-        
-    
